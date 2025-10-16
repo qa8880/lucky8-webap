@@ -1,0 +1,93 @@
+import requests
+import re
+import random
+import pandas as pd
+import streamlit as st
+from datetime import datetime
+import time
+
+# ====== 配置 ======
+URL = "https://auluckylottery.com/results/lucky-ball-8/"
+HISTORY_FILE = "lucky8_history.csv"
+
+# ====== 抓取开奖数据 ======
+def fetch_latest_draw():
+    try:
+        resp = requests.get(URL, timeout=10)
+        resp.raise_for_status()
+        html = resp.text
+        pattern = re.compile(r"抽奖[:：]\s*\d+\s*([\d\s]+)")
+        matches = pattern.findall(html)
+        if not matches:
+            return None
+        latest = [int(x) for x in matches[0].split() if x.isdigit()]
+        return latest
+    except Exception:
+        return None
+
+# ====== 预测算法 ======
+def entertainment_predictor(history_firsts):
+    counts = pd.Series(history_firsts).value_counts().sort_index()
+    freq = counts / counts.sum()
+    predicted = random.choices(
+        population=freq.index.tolist(), weights=freq.values.tolist(), k=1
+    )[0]
+    return predicted, counts
+
+# ====== 历史记录处理 ======
+def load_history():
+    try:
+        df = pd.read_csv(HISTORY_FILE)
+        return df["first_number"].tolist()
+    except FileNotFoundError:
+        return []
+
+def save_history(history):
+    df = pd.DataFrame({"first_number": history})
+    df.to_csv(HISTORY_FILE, index=False)
+
+# ====== Streamlit 网页 ======
+st.set_page_config(page_title="澳洲幸运8 实时预测系统", page_icon="🎲", layout="wide")
+st.title("🎰 澳洲幸运8 Lucky Ball 8 实时预测系统")
+st.caption("📡 数据来源: auluckylottery.com  |  仅供娱乐与统计分析使用")
+
+# 用户设置
+refresh = st.sidebar.slider("刷新频率（秒）", 60, 600, 300)
+st.sidebar.markdown("⚙️ 设置自动刷新时间间隔")
+
+# 抓取数据
+latest = fetch_latest_draw()
+if latest:
+    st.subheader("📅 最新一期开奖号码")
+    st.write(latest)
+    first_num = latest[0]
+else:
+    st.error("未能获取最新开奖数据，请稍后重试。")
+    st.stop()
+
+# 历史记录
+history = load_history()
+if not history or history[-1] != first_num:
+    history.append(first_num)
+    save_history(history)
+
+# 预测与统计
+pred_ent, counts = entertainment_predictor(history)
+pred_rand = random.randint(1, 80)
+
+st.subheader("📊 第一位号码出现次数统计")
+st.bar_chart(counts.sort_index())
+
+st.markdown(f"""
+### 🔮 娱乐预测（加权随机）
+> 下一期第一位号码预测： **{pred_ent}**
+
+### 🎲 纯随机预测
+> 下一期第一位号码预测： **{pred_rand}**
+
+🕒 更新时间：**{datetime.now().strftime('%Y-%m-%d %H:%M:%S')}**
+""")
+
+# 自动刷新
+time.sleep(refresh)
+st.experimental_rerun()
